@@ -160,8 +160,7 @@ function drawWorld() {
   g.fillStyle = css("--present"); g.globalAlpha = 0.12;
   g.fillRect(X(Math.max(0, f.cx - 8)), 0, X(Math.min(W, f.cx + 8)) - X(Math.max(0, f.cx - 8)), groundY);
   g.globalAlpha = 1;
-  // the balloon (truth): behind the trees it is drawn faded, the creature cannot see it
-  balloon(g, X(f.bx), Yb(f.by), 13, f.hidden ? 0.25 : 1, false);
+  if (!f.hidden) balloon(g, X(f.bx), Yb(f.by), 13, 1, false);
   // trees in front
   for (const [a, b] of ep.trees) {
     g.fillStyle = css("--tree");
@@ -169,6 +168,8 @@ function drawWorld() {
     g.beginPath(); g.ellipse(cx, groundY - (h - 40) * 0.42, rw, (h - 40) * 0.42, 0, 0, 7); g.fill();
     g.fillStyle = css("--ground"); g.fillRect(cx - 4, groundY - 20, 8, 20);
   }
+  // behind a tree: shown faded and dashed for you; the creature cannot see it
+  if (f.hidden) balloon(g, X(f.bx), Yb(f.by), 13, 0.55, true);
   // belief: where it thinks the balloon is
   if (f.belief) {
     const [bx, sg] = f.belief;
