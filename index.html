@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BalloonWorld</title>
+<style>
+:root {
+  --bg: #f4f2ec; --panel: #ffffff; --ink: #1c1c1a; --muted: #6c6a62; --line: #dcd8cd;
+  --sky: #dfeaf3; --ground: #8b7a5c; --tree: #3f7d4a; --balloon: #d23b2a;
+  --past: #2f6fd6; --future: #e08a1e; --present: #2e9a5a; --belief: #6b4fc8;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121211; --panel: #1b1b19; --ink: #ecebe6; --muted: #9b998f; --line: #2f2e2b;
+    --sky: #1b2633; --ground: #6e5f46; --tree: #4f9a5c; --balloon: #ff5a45;
+    --past: #6aa3ff; --future: #ffae4a; --present: #4fcf86; --belief: #a58cff;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121211; --panel: #1b1b19; --ink: #ecebe6; --muted: #9b998f; --line: #2f2e2b;
+  --sky: #1b2633; --ground: #6e5f46; --tree: #4f9a5c; --balloon: #ff5a45;
+  --past: #6aa3ff; --future: #ffae4a; --present: #4fcf86; --belief: #a58cff;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 15px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+header, main, footer { max-width: 1200px; margin: 0 auto; padding-left: 16px; padding-right: 16px; }
+header { padding-top: 20px; }
+h1 { font-size: 22px; margin: 0 0 4px; }
+header p { margin: 0 0 10px; color: var(--muted); max-width: 75ch; }
+main { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; padding-bottom: 16px; }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.cv { display: block; width: 100%; }
+#world { aspect-ratio: 2.4 / 1; }
+#inner { aspect-ratio: 2.4 / 1; }
+#strip { height: 54px; }
+.label { font-size: 12px; color: var(--muted); padding: 8px 12px 0; display: flex; justify-content: space-between; gap: 8px; }
+#side { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+select, button { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
+  border-radius: 8px; padding: 7px 9px; width: 100%; }
+button { cursor: pointer; }
+input[type=range] { width: 100%; }
+.row { display: flex; gap: 8px; }
+.row > * { flex: 1; }
+.big { font-size: 22px; font-weight: 650; min-height: 30px; }
+.small { font-size: 12px; color: var(--muted); }
+.bar { height: 10px; background: var(--line); border-radius: 5px; overflow: hidden; }
+.bar > div { height: 100%; background: var(--past); }
+.flash { color: var(--balloon); font-weight: 600; min-height: 20px; }
+.key span { display: inline-flex; align-items: center; gap: 5px; margin-right: 10px; }
+.key i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+#empty { padding: 16px; color: var(--muted); }
+footer { color: var(--muted); font-size: 13px; padding-bottom: 28px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>BalloonWorld</h1>
+  <p>A creature that can look at the present, back into its own memory, or ahead into what it imagines.
+  The world does not wait while it thinks. Top: the world (the faded balloon is hidden from the creature).
+  Middle: its inner eye, looking at its past and future.</p>
+</header>
+<main>
+  <div style="display:flex;flex-direction:column;gap:12px">
+    <div class="card"><div class="label"><span>The world</span><span id="wlabel"></span></div><canvas id="world" class="cv"></canvas></div>
+    <div class="card"><div class="label"><span>Inside: what it saw (left of now), what it imagines (right)</span>
+      <span class="key"><span><i style="background:var(--past)"></i>remembering</span><span><i style="background:var(--future)"></i>imagining</span><span><i style="background:var(--present)"></i>moving</span></span></div>
+      <canvas id="inner" class="cv"></canvas></div>
+    <div class="card"><div class="label"><span>The whole minute: what it was doing</span><span>red ticks: surprises · dots: balloon came out (filled = caught)</span></div><canvas id="strip" class="cv"></canvas></div>
+  </div>
+  <div class="card" id="side">
+    <div id="empty" hidden>No episodes yet: run <code>python run.py</code>, then serve this folder (<code>python -m http.server</code>).</div>
+    <div>
+      <div class="small">Episode</div>
+      <select id="pick"></select>
+    </div>
+    <div class="row">
+      <button id="play">Pause</button>
+      <select id="speed" aria-label="Speed"><option value="5">Slow</option><option value="10" selected>Real time</option><option value="25">Fast</option></select>
+    </div>
+    <div>
+      <div class="small">Time <span id="tn">0.0</span> s</div>
+      <input type="range" id="tick" min="0" max="599" value="0">
+    </div>
+    <div>
+      <div class="small">Doing</div>
+      <div class="big" id="doing">–</div>
+      <div class="small" id="detail"></div>
+      <div class="flash" id="flash"></div>
+    </div>
+    <div>
+      <div class="small">What it has learned: chance the balloon turns back</div>
+      <div class="small" style="margin-top:6px">after a wobble <span id="pw"></span></div>
+      <div class="bar"><div id="bw"></div></div>
+      <div class="small" style="margin-top:6px">without a wobble <span id="pn"></span></div>
+      <div class="bar"><div id="bn"></div></div>
+      <div class="small" id="lesson" style="margin-top:6px"></div>
+    </div>
+    <div class="small" id="score"></div>
+  </div>
+</main>
+<footer>Everything here was recorded on a CPU by run.py. The creature never sees the simulator: only what is in
+the open within its view. Its past is its own archive of internal vectors; looking back or ahead costs a
+tenth of a second each time, and the balloon keeps flying.</footer>
+<script>
+const $ = (id) => document.getElementById(id);
+const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+let E = [], ep = null, k = 0, playing = true, acc = 0, last = 0, lastImagine = null;
+const W = 20, PAST = 10, FUT = 6;
+
+function size(cv) {
+  const r = cv.getBoundingClientRect(), s = devicePixelRatio || 1;
+  const w = Math.max(1, Math.round(r.width * s)), h = Math.max(1, Math.round(r.height * s));
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  const g = cv.getContext("2d"); g.setTransform(s, 0, 0, s, 0, 0);
+  return [g, r.width, r.height];
+}
+
+function prep(e) {
+  const F = e.frames;
+  e.out = []; e.surp = [];
+  for (let i = 1; i < F.length; i++) {
+    if (F[i - 1].hidden && !F[i].hidden) e.out.push([i, Math.abs(F[i].cx - F[i].bx) <= 1.2]);
+    if (F[i].surprise) e.surp.push(i);
+  }
+  return e;
+}
+
+function choose(i) { ep = E[i]; k = 0; lastImagine = null; $("tick").max = ep.frames.length - 1; draw(); }
+
+function findImagine() {
+  for (let i = k; i >= Math.max(0, k - 80); i--) {
+    const g = ep.frames[i].gaze;
+    if (g.where === "future" && g.traj) return [i, g];
+  }
+  return null;
+}
+
+function balloon(g, x, y, r, alpha, dashed) {
+  g.globalAlpha = alpha;
+  g.strokeStyle = css("--muted"); g.lineWidth = 1;
+  g.beginPath(); g.moveTo(x, y + r); g.lineTo(x, y + r + 16); g.stroke();
+  g.fillStyle = css("--balloon");
+  g.beginPath(); g.ellipse(x, y, r * 0.85, r, 0, 0, 7);
+  if (dashed) { g.setLineDash([4, 3]); g.strokeStyle = css("--balloon"); g.lineWidth = 1.5; g.stroke(); g.setLineDash([]); }
+  else g.fill();
+  g.globalAlpha = 1;
+}
+
+function drawWorld() {
+  const [g, w, h] = size($("world"));
+  const f = ep.frames[k];
+  const X = (x) => 14 + (x / W) * (w - 28), groundY = h - 22;
+  const Yb = (y) => groundY - 30 - (y - 4.4) * (h - 90) / 1.2;
+  g.fillStyle = css("--sky"); g.fillRect(0, 0, w, h);
+  g.fillStyle = css("--ground"); g.fillRect(0, groundY, w, h - groundY);
+  // view of the creature
+  g.fillStyle = css("--present"); g.globalAlpha = 0.12;
+  g.fillRect(X(Math.max(0, f.cx - 8)), 0, X(Math.min(W, f.cx + 8)) - X(Math.max(0, f.cx - 8)), groundY);
+  g.globalAlpha = 1;
+  // the balloon (truth): behind the trees it is drawn faded, the creature cannot see it
+  balloon(g, X(f.bx), Yb(f.by), 13, f.hidden ? 0.25 : 1, false);
+  // trees in front
+  for (const [a, b] of ep.trees) {
+    g.fillStyle = css("--tree");
+    const cx = (X(a) + X(b)) / 2, rw = (X(b) - X(a)) / 2;
+    g.beginPath(); g.ellipse(cx, groundY - (h - 40) * 0.42, rw, (h - 40) * 0.42, 0, 0, 7); g.fill();
+    g.fillStyle = css("--ground"); g.fillRect(cx - 4, groundY - 20, 8, 20);
+  }
+  // belief: where it thinks the balloon is
+  if (f.belief) {
+    const [bx, sg] = f.belief;
+    g.strokeStyle = css("--belief"); g.lineWidth = 2; g.setLineDash([5, 4]);
+    g.beginPath(); g.ellipse(X(bx), Yb(5.0), 11, 13, 0, 0, 7); g.stroke(); g.setLineDash([]);
+    g.globalAlpha = 0.25; g.fillStyle = css("--belief");
+    g.fillRect(X(bx - Math.min(sg, 6)), Yb(5.0) + 18, X(Math.min(sg, 6)) - X(0), 4); g.globalAlpha = 1;
+  }
+  // expectation: where it expects the balloon to come out
+  if (f.expect) {
+    const ex = X(f.expect.x);
+    g.strokeStyle = f.expect.kind === "reverse" ? css("--past") : css("--belief"); g.lineWidth = 2;
+    g.beginPath(); g.moveTo(ex, groundY - 8); g.lineTo(ex, 26); g.stroke();
+    g.fillStyle = g.strokeStyle; g.font = "12px ui-sans-serif, system-ui";
+    const txt = f.expect.kind === "reverse" ? "expects it back here" : f.expect.kind === "late" ? "it should have come out here" : "expects it here";
+    g.fillText(`${txt} (${f.expect.t > 0 ? "in " + f.expect.t.toFixed(1) + " s" : "now"})`, Math.min(ex + 5, w - 190), 20);
+  }
+  // plan: where it is going
+  if (f.plan) {
+    const px = X(f.plan[0]);
+    g.strokeStyle = css("--future"); g.lineWidth = 2;
+    g.beginPath(); g.moveTo(px, groundY); g.lineTo(px, groundY - 26); g.stroke();
+    g.fillStyle = css("--future"); g.beginPath(); g.moveTo(px, groundY - 26); g.lineTo(px + 12, groundY - 21); g.lineTo(px, groundY - 16); g.fill();
+  }
+  // creature
+  const c = X(f.cx);
+  g.fillStyle = css("--ink");
+  g.beginPath(); g.arc(c, groundY - 12, 8, 0, 7); g.fill();
+  g.fillStyle = f.act === "move" ? css("--present") : f.act === "imagine" ? css("--future") : css("--past");
+  g.beginPath(); g.arc(c, groundY - 12, 4, 0, 7); g.fill();
+  $("wlabel").textContent = f.hidden ? "balloon hidden behind a tree" : f.seen ? "it sees the balloon" : "balloon out of its view";
+}
+
+function drawInner() {
+  const [g, w, h] = size($("inner"));
+  const f = ep.frames[k], t0 = f.t;
+  const T = (dt) => 40 + ((dt + PAST) / (PAST + FUT)) * (w - 56);
+  const laneH = (h - 40) / 2;
+  const Yx = (x) => 14 + (1 - x / W) * (laneH - 10);
+  const Yy = (y) => 24 + laneH + (1 - (y - 4.5) / 1.0) * (laneH - 10);
+  g.clearRect(0, 0, w, h);
+  g.fillStyle = css("--muted"); g.font = "11px ui-sans-serif, system-ui";
+  g.fillText("where", 2, 22); g.fillText("height", 2, laneH + 34);
+  g.strokeStyle = css("--line"); g.lineWidth = 1;
+  g.beginPath(); g.moveTo(40, laneH + 18); g.lineTo(w - 16, laneH + 18); g.stroke();
+  // gaze aperture
+  const gz = f.gaze;
+  if (gz.where !== "present") {
+    const col = gz.where === "past" ? css("--past") : css("--future");
+    const c = gz.center, wd = Math.max(gz.width, 0.3);
+    g.fillStyle = col; g.globalAlpha = 0.18;
+    g.fillRect(T(Math.max(-PAST, c - 2 * wd)), 0, T(Math.min(FUT, c + 2 * wd)) - T(Math.max(-PAST, c - 2 * wd)), h - 14);
+    g.globalAlpha = 1;
+  }
+  // past: what it saw (its own record)
+  for (let i = Math.max(0, k - PAST * 10); i <= k; i++) {
+    const p = ep.frames[i];
+    if (!p.seen) continue;
+    const dt = p.t - t0, inGaze = gz.where === "past" && Math.abs(dt - gz.center) <= 2 * Math.max(gz.width, 0.3);
+    g.fillStyle = inGaze ? css("--past") : css("--muted");
+    g.globalAlpha = inGaze ? 1 : 0.55;
+    g.fillRect(T(dt) - 1.5, Yx(p.bx) - 1.5, 3, 3);
+    g.fillRect(T(dt) - 1.5, Yy(p.by) - 1.5, 3, 3);
+  }
+  g.globalAlpha = 1;
+  // future: what it imagined most recently, carried along in time
+  const im = findImagine();
+  if (im) {
+    const [i0, gi] = im, shift = ep.frames[i0].t - t0;
+    g.strokeStyle = css("--future"); g.setLineDash([5, 4]); g.lineWidth = 2; g.beginPath();
+    gi.traj.forEach(([dt, x], j) => { const tx = T(dt + shift); (j ? g.lineTo(tx, Yx(x)) : g.moveTo(tx, Yx(x))); });
+    g.stroke(); g.setLineDash([]);
+  }
+  // now
+  g.strokeStyle = css("--present"); g.lineWidth = 2;
+  g.beginPath(); g.moveTo(T(0), 0); g.lineTo(T(0), h - 14); g.stroke();
+  g.fillStyle = css("--muted"); g.font = "11px ui-sans-serif, system-ui";
+  for (const s of [-10, -5, 0, 5]) g.fillText(s === 0 ? "now" : `${s > 0 ? "+" : ""}${s} s`, T(s) - 10, h - 2);
+}
+
+function drawStrip() {
+  const [g, w, h] = size($("strip"));
+  const F = ep.frames, n = F.length, X = (i) => 8 + (i / (n - 1)) * (w - 16);
+  g.clearRect(0, 0, w, h);
+  const col = { move: css("--present"), imagine: css("--future"), remember: css("--past") };
+  for (let i = 0; i < n; i++) { g.fillStyle = col[F[i].act]; g.fillRect(X(i), 18, Math.max(1, (w - 16) / n + 0.5), 14); }
+  g.fillStyle = css("--balloon");
+  for (const i of ep.surp) g.fillRect(X(i) - 1, 34, 2, 10);
+  for (const [i, ok] of ep.out) {
+    g.beginPath(); g.arc(X(i), 9, 4, 0, 7);
+    if (ok) { g.fillStyle = css("--ink"); g.fill(); } else { g.strokeStyle = css("--ink"); g.lineWidth = 1; g.stroke(); }
+  }
+  g.strokeStyle = css("--ink"); g.lineWidth = 1.5; g.beginPath(); g.moveTo(X(k), 0); g.lineTo(X(k), h); g.stroke();
+}
+
+function side() {
+  const f = ep.frames[k], gz = f.gaze;
+  const words = { move: "Moving", imagine: "Imagining ahead", remember: "Remembering" };
+  $("doing").textContent = words[f.act];
+  let d = gz.what || "";
+  if (gz.where === "past") d += ` · looking ${(-gz.center).toFixed(1)} s back`;
+  if (gz.jitter != null) d += ` · jitter ${gz.jitter.toFixed(2)}${gz.jitter > 0.15 ? " (wobble!)" : ""}`;
+  if (gz.where === "future" && gz.target != null) d += ` · will wait at ${gz.target.toFixed(1)}`;
+  $("detail").textContent = d;
+  let fl = "";
+  for (let i = k; i >= Math.max(0, k - 15); i--) if (ep.frames[i].surprise) {
+    fl = ep.frames[i].surprise === "missing" ? "Surprise: it should be here, and it isn't" : "Surprise: it came out somewhere else"; break;
+  }
+  $("flash").textContent = fl;
+  const [pn, pw] = f.p_rev;
+  $("pw").textContent = (pw * 100).toFixed(0) + "%"; $("bw").style.width = pw * 100 + "%";
+  $("pn").textContent = (pn * 100).toFixed(0) + "%"; $("bn").style.width = pn * 100 + "%";
+  $("lesson").textContent = f.lesson ? "It has learned: a wobble means it will turn back." : "Not learned yet.";
+  const caught = ep.out.filter(([i, ok]) => i <= k && ok).length, seen = ep.out.filter(([i]) => i <= k).length;
+  $("score").textContent = `Caught ${caught} of ${seen} so far (whole minute: ${ep.catches} of ${ep.emergences}).`;
+  $("tn").textContent = f.t.toFixed(1); $("tick").value = k;
+}
+
+function draw() { if (!ep) return; drawWorld(); drawInner(); drawStrip(); side(); }
+
+function loop(ts) {
+  if (playing && ep) {
+    acc += ((ts - last) / 1000) * Number($("speed").value);
+    if (acc >= 1) { k = Math.min(ep.frames.length - 1, k + Math.floor(acc)); acc %= 1; if (k === ep.frames.length - 1) k = 0; draw(); }
+  }
+  last = ts; requestAnimationFrame(loop);
+}
+
+$("pick").onchange = (e) => choose(Number(e.target.value));
+$("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "Pause" : "Play"; };
+$("tick").oninput = (e) => { k = Number(e.target.value); draw(); };
+addEventListener("resize", draw);
+fetch("runs/episodes.json").then((r) => (r.ok ? r.json() : Promise.reject())).then((d) => {
+  E = d.map(prep);
+  $("pick").innerHTML = E.map((e, i) => `<option value="${i}">${e.name} (caught ${e.catches}/${e.emergences})</option>`).join("");
+  choose(0); requestAnimationFrame(loop);
+}).catch(() => { $("empty").hidden = false; });
+</script>
+</body>
+</html>
